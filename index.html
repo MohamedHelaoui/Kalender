@@ -206,6 +206,15 @@ table.lg tfoot td { font-weight: 600; border-bottom: 0; }
 .chip[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
 .hint-line { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
+/* Hijri-Datum */
+.hijri { font-size: 0.9rem; color: var(--muted); line-height: 1.4; }
+.hijri[hidden] { display: none; }
+.dh .hj { font-size: 0.74rem; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.mhead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; min-width: 0; }
+.mhead .hj { font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.mhead .hj.first { color: var(--accent); font-weight: 600; }
+@media (max-width: 640px) { .mhead { flex-direction: column; align-items: flex-start; gap: 0; } .mhead .hj { max-width: 100%; line-height: 1.3; } }
+
 /* Aufgaben aus Quran und Mutun */
 .tasks { display: grid; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
 .tasks[hidden] { display: none; }
@@ -312,7 +321,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       <button class="btn icon" id="prevW" aria-label="Zurück">←</button>
       <button class="btn" id="todayBtn">Heute</button>
       <button class="btn icon" id="nextW" aria-label="Weiter">→</button>
-      <div><div class="kw" id="kwLabel">KW</div><div class="range" id="rangeLabel"></div></div>
+      <div><div class="kw" id="kwLabel">KW</div><div class="range" id="rangeLabel"></div><div class="hijri" id="hijriLabel" dir="rtl" lang="ar" style="text-align:left"></div></div>
       <button class="btn primary" id="addBtn">+ Termin</button>
     </div>
   </header>
@@ -386,6 +395,14 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       </section>
 
 
+
+      <section class="panel" aria-labelledby="hjTitle">
+        <h2 id="hjTitle">Hijri-Kalender</h2>
+        <label class="tcheck"><input type="checkbox" id="hjShow"> Hijri-Datum zeigen</label>
+        <label class="field imp-target"><span>Anpassen an die Mondsichtung</span>
+          <select id="hjOff"><option value="-1">1 Tag früher (−1)</option><option value="0">Umm al-Qura (Standard)</option><option value="1">1 Tag später (+1)</option></select>
+        </label>
+      </section>
 
       <section class="panel" aria-labelledby="qmTitle">
         <h2 id="qmTitle">Quran &amp; Mutun</h2>
@@ -810,6 +827,36 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     return out;
   }
 
+  // ---------- Hijri-Datum (Umm al-Qura, wie in der Quran-App) ----------
+  const hset = () => Object.assign({ show: true, off: 0 }, state.settings.hijri || {});
+  let hijriFmt = null;
+  try {
+    const f = new Intl.DateTimeFormat("ar-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "long", year: "numeric" });
+    if (f.resolvedOptions().calendar === "islamic-umalqura") hijriFmt = f;
+  } catch (e) {}
+  function hijri(d) { // { day, month, year } oder null
+    const S = hset(); if (!hijriFmt || !S.show) return null;
+    const o = {}; hijriFmt.formatToParts(parseYmd(addDays(d, S.off))).forEach(x => { o[x.type] = x.value; });
+    return o.day && o.month && o.year ? o : null;
+  }
+  function hijriRange(from, to, withDays) {
+    const a = hijri(from), z = hijri(to); if (!a || !z) return "";
+    if (from === to) return a.day + " " + a.month + " " + a.year;
+    const same = a.month === z.month && a.year === z.year, y = a.year === z.year ? "" : " " + a.year;
+    if (withDays) return same ? a.day + "–" + z.day + " " + a.month + " " + a.year : a.day + " " + a.month + y + " – " + z.day + " " + z.month + " " + z.year;
+    return same ? a.month + " " + a.year : a.month + y + " – " + z.month + " " + z.year;
+  }
+  function hijriEl(d, text) { const s = document.createElement("div"); s.className = "hj"; s.dir = "rtl"; s.lang = "ar"; s.textContent = text; return s; }
+  function renderHijriSettings() {
+    const S = hset(), c = document.getElementById("hjShow"), o = document.getElementById("hjOff");
+    c.checked = S.show; o.value = String(S.off); o.disabled = !S.show;
+  }
+  function initHijriSettings() {
+    const set = (k, v) => { state.settings.hijri = Object.assign(hset(), { [k]: v }); scheduleSave("planner"); renderHijriSettings(); renderGrid(); };
+    document.getElementById("hjShow").addEventListener("change", e => set("show", e.target.checked));
+    document.getElementById("hjOff").addEventListener("change", e => set("off", Number(e.target.value)));
+  }
+
   // ---------- Aufgaben aus Quran und Mutun (nur lesen) ----------
   const TKEY = "semesterplaner.tasks";
   const TAPPS = [
@@ -941,6 +988,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       h.className = "dh" + (d === today ? " today" : "");
       const dt = parseYmd(d);
       h.innerHTML = '<div class="dn">' + DAYN[weekday(d)] + '</div><div class="dd"><span>' + dt.getDate() + '</span></div>';
+      const hj = hijri(d); if (hj) h.appendChild(hijriEl(d, hj.day + " " + hj.month));
       const ad = occ.filter(o => o.allDay && o.date === d);
       if (ad.length) {
         const box = document.createElement("div"); box.className = "allday";
@@ -1049,6 +1097,10 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       rl.textContent = MON[d.getMonth()] + " " + d.getFullYear();
       kl.textContent = "Monat";
     }
+    const hl = document.getElementById("hijriLabel");
+    hl.textContent = view === "day" ? hijriRange(viewDate, viewDate, true) : view === "week" ? hijriRange(viewMonday, addDays(viewMonday, 6), true)
+      : hijriRange(ymd(new Date(ref.getFullYear(), ref.getMonth(), 1)), ymd(new Date(ref.getFullYear(), ref.getMonth() + 1, 0)), false);
+    hl.hidden = !hl.textContent;
     const mm = ref.getMonth() + 1, yy = ref.getFullYear();
     document.getElementById("semLabel").textContent = "Hochschule Furtwangen · " + (mm >= 10 ? "Wintersemester " + yy + "/" + String(yy + 1).slice(2) : mm <= 2 ? "Wintersemester " + (yy - 1) + "/" + String(yy).slice(2) : mm === 3 ? "Semesterferien" : "Sommersemester " + yy);
     ["Day", "Week", "Month"].forEach(v => document.getElementById("v" + v).setAttribute("aria-pressed", String(view === v.toLowerCase())));
@@ -1077,7 +1129,11 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       cell.setAttribute("role", "button");
       const dt = parseYmd(d);
       cell.setAttribute("aria-label", dt.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }) + ", Tag öffnen");
-      const num = document.createElement("span"); num.className = "mnum"; num.textContent = dt.getDate(); cell.appendChild(num);
+      const num = document.createElement("span"); num.className = "mnum"; num.textContent = dt.getDate();
+      const mh = document.createElement("div"); mh.className = "mhead"; mh.append(num);
+      const hj = hijri(d);
+      if (hj) { const x = hijriEl(d, hj.day === "1" ? "1 " + hj.month : hj.day); if (hj.day === "1") x.classList.add("first"); x.title = hj.day + " " + hj.month + " " + hj.year; mh.append(x); }
+      cell.appendChild(mh);
       const list = occ.filter(o => o.date === d);
       list.slice(0, 3).forEach(o => {
         const e = document.createElement("div"); e.className = "mev";
@@ -1758,7 +1814,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function renderAll() {
     const u = document.getElementById("icalUrl"); if (document.activeElement !== u) u.value = state.settings.icalUrl || DEFAULT_URL;
     document.getElementById("icalOpen").href = state.settings.icalUrl || DEFAULT_URL;
-    renderPanel(); renderLegend(); renderGrid(); renderHours(); renderImportStatus(); renderPrayerStatus(); renderNotes(); renderTaskSettings();
+    renderPanel(); renderLegend(); renderGrid(); renderHours(); renderImportStatus(); renderPrayerStatus(); renderNotes(); renderTaskSettings(); renderHijriSettings();
   }
   function renderPanel() {
     document.getElementById("aside").hidden = !showPanel;
@@ -1849,7 +1905,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   document.getElementById("backupFile").addEventListener("change", e => { importBackup(e.target.files[0]); e.target.value = ""; });
 
   loadLocal();
-  initTaskSettings();
+  initTaskSettings(); initHijriSettings();
   renderAll();
   connectStore();
 })();
