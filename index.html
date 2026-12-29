@@ -113,6 +113,28 @@ label.btn { cursor: pointer; display: inline-flex; align-items: center; }
 .dh.link { cursor: pointer; }
 .dh.link:hover .dd { color: var(--accent); }
 .brk { position: absolute; left: 0; right: 0; pointer-events: none; background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--ink) 14%, transparent) 0 3px, transparent 3px 7px); border-block: 1px dashed color-mix(in oklab, var(--ink) 25%, transparent); }
+details.ledger { border-top: 1px dashed var(--line); padding-top: 8px; }
+details.ledger summary { cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 0.82rem; font-weight: 600; list-style: none; }
+details.ledger summary::-webkit-details-marker { display: none; }
+details.ledger summary > span:first-child::before { content: "▸ "; color: var(--muted); }
+details.ledger[open] summary > span:first-child::before { content: "▾ "; }
+.lg-sum { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+.lg-sum.ok, .lg .ok { color: var(--good); }
+.pos { color: var(--good); }
+.neg { color: var(--warn); }
+.carry.pos { color: var(--good); } .carry.neg { color: var(--warn); }
+.lg-dates { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; font-size: 0.78rem; color: var(--muted); }
+.lg-dates input { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 0.8rem; }
+.lg-scroll { overflow-x: auto; }
+table.lg { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+table.lg th { text-align: right; font-weight: 500; color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px; border-bottom: 1px solid var(--line); }
+table.lg td { text-align: right; padding: 4px; font-family: var(--f-mono); border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.lg th:first-child, table.lg td:first-child { text-align: left; font-family: var(--f-body); }
+table.lg tr.cur td { background: color-mix(in oklab, var(--accent) 9%, transparent); font-weight: 600; }
+table.lg tr.past td { color: var(--muted); }
+table.lg tr.past td.pos, table.lg tr.past td.neg { opacity: 0.85; }
+table.lg tbody tr { cursor: pointer; }
+table.lg tfoot td { font-weight: 600; border-bottom: 0; }
 .brk-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.78rem; color: var(--muted); }
 .brk-list code { font-family: var(--f-mono); font-size: 0.74rem; background: var(--sunk); padding: 1px 6px; border-radius: 4px; color: var(--ink); }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-size: 0.78rem; }
@@ -963,6 +985,54 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     if (soll.unit === "week" && !mt.own) return { v: soll.h, own: false, approx: false };
     return { v: mt.v * 7 / daysInMonth(ym), own: mt.own, approx: true };
   }
+  // Gesamtkonto über die Vertragszeit: Plus/Minus eines Monats wird in den nächsten übertragen
+  const DEFAULT_CONTRACT = { start: "2026-10", end: "2027-02" };
+  function contractOf(job) {
+    const soll = state.settings.soll[job] || {};
+    const c = Object.assign({}, DEFAULT_CONTRACT, soll.contract || {});
+    if (c.end < c.start) c.end = c.start;
+    return c;
+  }
+  const nextYm = ym => { const [y, m] = ym.split("-").map(Number); return m === 12 ? (y + 1) + "-01" : y + "-" + pad(m + 1); };
+  const ymLabel = ym => MON[+ym.slice(5) - 1].slice(0, 3) + " " + ym.slice(2, 4);
+  function ledger(job) {
+    const c = contractOf(job), soll = state.settings.soll[job] || { h: 0, unit: "week" };
+    const rows = []; let cum = 0, sollSum = 0, istSum = 0, doneSum = 0;
+    const thisYm = ymKey(todayYmd());
+    for (let ym = c.start; ym <= c.end && rows.length < 36; ym = nextYm(ym)) {
+      const from = ym + "-01", to = nextYm(ym) + "-01";
+      const t = monthTarget(soll, ym).v;
+      const { plan, done } = hoursIn(from, to, job);
+      const carryIn = cum;
+      const saldo = plan - t; cum += saldo; sollSum += t; istSum += plan; doneSum += done;
+      rows.push({ ym, soll: t, plan, done, saldo, carryIn, cum, past: ym < thisYm, current: ym === thisYm });
+    }
+    return { c, rows, sollSum, istSum, doneSum, end: cum };
+  }
+  const fmtSigned = h => (Math.abs(h) < 0.05 ? "±0 h" : (h > 0 ? "+" : "−") + fmtH(Math.abs(h)));
+  const ledgerOpen = new Set();
+  function ledgerHtml(job, lg) {
+    const anySoll = lg.sollSum > 0;
+    const endOk = Math.abs(lg.end) < 0.05;
+    const cur = lg.rows.find(r => r.current) || lg.rows[lg.rows.length - 1];
+    const sumLine = anySoll
+      ? '<span class="lg-sum ' + (endOk ? "ok" : lg.end > 0 ? "pos" : "neg") + '">Ende ' + ymLabel(lg.c.end) + ': ' + fmtSigned(lg.end) + '</span>'
+      : '<span class="lg-sum">Soll fehlt</span>';
+    let h = '<details class="ledger"' + (ledgerOpen.has(job) ? " open" : "") + '><summary><span>Gesamtkonto</span>' + sumLine + '</summary>';
+    h += '<div class="lg-dates"><label>Von <input type="month" id="ct-start-' + job + '" value="' + lg.c.start + '"></label><label>Bis <input type="month" id="ct-end-' + job + '" value="' + lg.c.end + '"></label></div>';
+    h += '<div class="lg-scroll"><table class="lg"><thead><tr><th>Monat</th><th>Soll</th><th>Ist / Plan</th><th>Monat ±</th><th>Konto</th></tr></thead><tbody>';
+    lg.rows.forEach(r => {
+      h += '<tr data-ym="' + r.ym + '" class="' + (r.current ? "cur" : r.past ? "past" : "fut") + '"><td>' + ymLabel(r.ym) + (r.current ? " •" : "") + '</td><td>' + fmtH(r.soll) + '</td><td>' + fmtH(r.plan) + '</td><td class="' + (r.saldo > 0.05 ? "pos" : r.saldo < -0.05 ? "neg" : "") + '">' + fmtSigned(r.saldo) + '</td><td class="' + (r.cum > 0.05 ? "pos" : r.cum < -0.05 ? "neg" : "") + '">' + fmtSigned(r.cum) + '</td></tr>';
+    });
+    h += '</tbody><tfoot><tr><td>Gesamt</td><td>' + fmtH(lg.sollSum) + '</td><td>' + fmtH(lg.istSum) + '</td><td></td><td class="' + (endOk ? "ok" : lg.end > 0 ? "pos" : "neg") + '">' + fmtSigned(lg.end) + '</td></tr></tfoot></table></div>';
+    h += '<p class="note">' + (!anySoll ? "Trag im Monatsmodus für jeden Monat dein Soll ein, dann rechnet das Konto mit." :
+      endOk ? "Mit deinem Plan landest du am Ende genau bei 0." :
+      lg.end < 0 ? "Bis " + MON[+lg.c.end.slice(5) - 1] + " musst du noch " + fmtH(-lg.end) + " zusätzlich einplanen, um bei 0 zu landen." :
+      "Du hast " + fmtH(lg.end) + " mehr eingeplant als nötig. Plane so viel weniger ein, um bei 0 zu landen.") +
+      ' Vergangene Monate zählen mit den Stunden aus deinem Kalender (inkl. Pausenabzug). Erledigt bis heute: ' + fmtH(lg.doneSum) + '.</p>';
+    return h + '</details>';
+  }
+
   function renderHours() {
     const pr = periodRange();
     document.getElementById("periodLabel").textContent = pr.label;
@@ -981,7 +1051,10 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       const soll = state.settings.soll[job];
       const tg = targetFor(soll, pr), target = tg.v;
       const { plan, done } = hoursIn(pr.from, pr.to, job);
-      const left = target - plan;
+      const lg = ledger(job);
+      const row = isMonth ? lg.rows.find(r => r.ym === ym) : null;
+      const carry = row ? row.carryIn : 0;
+      const left = target - carry - plan;
       const brs = breaksFor(job);
       const div = document.createElement("div"); div.className = "job";
       div.style.setProperty("--c", catColor(job));
@@ -995,9 +1068,11 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         '<div class="bar"><div class="plan"></div><div class="done"></div></div>' +
         '<div class="nums"><div><b>' + fmtH(done) + '</b><span>erledigt</span></div><div><b>' + fmtH(plan) + '</b><span>geplant</span></div>' +
         '<div class="left' + (left <= 0.001 && target > 0 ? " ok" : "") + '"><b>' + (target > 0 ? (left > 0 ? fmtH(left) : (left < -0.05 ? "+" + fmtH(-left) : "✓")) : "–") + '</b><span>' + (target > 0 ? (left > 0 ? "fehlen noch" : left < -0.05 ? "über Soll" : "erreicht") : "Soll fehlt") + '</span></div></div>' +
-        (target > 0 ? '<p class="note">Soll im Zeitraum: ' + (tg.approx ? "≈ " : "") + fmtH(target) + (tg.approx ? (tg.own ? " (aus dem " + monName + "-Soll umgerechnet)" : " (umgerechnet)") : "") + '</p>' : '<p class="note">Trag dein Soll ein, dann siehst du, wie viel noch fehlt.</p>') +
+        (target > 0 ? '<p class="note">Soll im Zeitraum: ' + (tg.approx ? "≈ " : "") + fmtH(target) + (tg.approx ? (tg.own ? " (aus dem " + monName + "-Soll umgerechnet)" : " (umgerechnet)") : "") +
+          (row && Math.abs(carry) >= 0.05 ? '<br><b class="carry ' + (carry > 0 ? "pos" : "neg") + '">Übertrag aus Vormonaten: ' + fmtSigned(carry) + '</b> → Soll mit Übertrag: ' + fmtH(Math.max(0, target - carry)) : "") + '</p>' : '<p class="note">Trag dein Soll ein, dann siehst du, wie viel noch fehlt.</p>') +
+        ledgerHtml(job, lg) +
         '<div class="brk-list">Pausen: ' + (brs.length ? brs.map(x => '<code>' + x.start + '–' + x.end + '</code>').join("") : "keine") + ' <button type="button" class="linkbtn" id="brk-' + job + '">ändern</button></div>';
-      const max = Math.max(target, plan, 0.01);
+      const max = Math.max(target - carry, plan, 0.01);
       div.querySelector(".plan").style.width = Math.min(100, plan / max * 100) + "%";
       div.querySelector(".done").style.width = Math.min(100, done / max * 100) + "%";
       const sel = div.querySelector("select"); sel.value = soll.unit;
@@ -1012,6 +1087,19 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         state.settings.soll[job].months = months; scheduleSave("planner"); renderHours();
       });
       div.querySelector("#brk-" + job).addEventListener("click", () => openBreaks(job));
+      const det = div.querySelector("details.ledger");
+      det.addEventListener("toggle", () => { det.open ? ledgerOpen.add(job) : ledgerOpen.delete(job); });
+      ["start", "end"].forEach(k => {
+        const el = div.querySelector("#ct-" + k + "-" + job);
+        el.addEventListener("change", () => {
+          if (!/^\d{4}-\d{2}$/.test(el.value)) return;
+          const c = Object.assign({}, contractOf(job), { [k]: el.value });
+          state.settings.soll[job].contract = c; scheduleSave("planner"); renderHours();
+        });
+      });
+      div.querySelectorAll("tr[data-ym]").forEach(tr => tr.addEventListener("click", () => {
+        setDate(tr.dataset.ym + "-01"); state.settings.period = "month"; renderGrid(); renderHours();
+      }));
       box.appendChild(div);
     });
     if (focused && focused.startsWith("unit-")) { const el = document.getElementById(focused); if (el) el.focus(); }
