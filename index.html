@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="konto-config.js"></script>
-<script src="aufgaben.js"></script>
+<script src="aufgaben.js?v2"></script>
 <style>
 /* Layout: Wochenraster links als Arbeitsfläche, schmale Seitenleiste rechts mit Stundenkonto und Import. Schwarzwald-Tanne als Akzent. */
 html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -412,7 +412,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       </section>
 
       <section class="panel" aria-labelledby="qmTitle">
-        <h2 id="qmTitle">Quran &amp; Mutun</h2>
+        <h2 id="qmTitle">Quran, Mutun &amp; Adhkar</h2>
         <label class="tcheck"><input type="checkbox" id="tsShow"> Aufgaben im Kalender zeigen</label>
         <label class="tcheck"><input type="checkbox" id="tsSuggest"> Freie Zeit vorschlagen</label>
         <div class="tset">
@@ -897,6 +897,8 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     { id: "q", name: "Quran", url: "/quran-app/", table: "user_state", color: ["#1f2b6b", "#a9b5f5"] },
     { id: "m", name: "Mutun", url: "/mutun/", table: "mutun_state", color: ["#1f5a3c", "#86cda5"] }
   ];
+  // Anzeige: Adhkar und eigene Tagesziele stehen getrennt und bekommen keinen Zeitvorschlag
+  const TGROUPS = [TAPPS[0], TAPPS[1], { id: "a", name: "Adhkar", url: "/quran-app/", color: ["#8a6a12", "#e3c468"], noTime: true }];
   const tasks = { uid: null, q: null, m: null, channel: null, error: false };
   const tset = () => Object.assign({ show: true, suggest: true, q: 30, m: 30, from: "08:00", to: "21:00" }, state.settings.tasks || {});
   const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
@@ -933,9 +935,9 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function tasksOn(d) {
     const A = window.AUFGABEN, today = todayYmd();
     if (!A || !tset().show || d < today) return [];
-    return TAPPS.map(a => {
+    return TGROUPS.map(a => {
       let rows = [];
-      try { rows = a.id === "q" ? (d === today ? A.quranToday(tasks.q, d) : A.quranOn(tasks.q, d)) : (d === today ? A.mutunToday(tasks.m, d) : []); } catch (e) { console.error(e); }
+      try { rows = a.id === "a" ? (d === today ? A.dailyToday(tasks.q, d) : []) : a.id === "q" ? (d === today ? A.quranToday(tasks.q, d) : A.quranOn(tasks.q, d)) : (d === today ? A.mutunToday(tasks.m, d) : []); } catch (e) { console.error(e); }
       return { app: a, rows: rows || [], open: (rows || []).filter(r => !r.done).length };
     }).filter(g => g.rows.length);
   }
@@ -948,7 +950,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     const out = [];
     groups.forEach(g => {
       const len = Number(S[g.app.id]) || 30;
-      if (!g.open || occ.some(o => o.ev && o.ev.task === g.app.id)) return;
+      if (!g.open || g.app.noTime || occ.some(o => o.ev && o.ev.task === g.app.id)) return;
       let t = from, hit;
       while ((hit = busy.find(b => b[0] < t + len && b[1] > t))) t = Math.ceil(hit[1] / 15) * 15;
       if (t + len > to) return;
@@ -971,7 +973,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       if (x) { const b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = fromMin(x.s) + "–" + fromMin(x.e) + " eintragen"; b.addEventListener("click", () => acceptSuggestion(x)); h.append(b); }
       w.append(h);
       g.rows.forEach(r => {
-        const a = document.createElement("a"); a.className = "task" + (r.done ? " done" : ""); a.href = g.app.url; a.dir = "rtl"; a.lang = "ar";
+        const a = document.createElement("a"); a.className = "task" + (r.done ? " done" : ""); a.href = g.app.url + (r.h || ""); a.dir = "rtl"; a.lang = "ar";
         const t = document.createElement("span"); t.textContent = (r.done ? "✓ " : "") + r.t; a.append(t);
         const extra = r.done ? "" : (g.app.id === "m" && r.s ? r.s : r.v);
         if (extra) { const s = document.createElement("small"); s.textContent = extra; if (/^\d+ \/ \d+$/.test(extra)) s.dir = "ltr"; a.append(s); }

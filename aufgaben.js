@@ -21,17 +21,17 @@ function rvTitle(x){
   return "سورة "+SUR[x.n-1][0];}
 function quranToday(d,t){
   if(!d)return null;const out=[];
-  const k=d.kh;
+  const huf=d.mode==="huffaz",k=!huf||tgOn(d,"kh")?d.kh:null;
   if(k&&k.pos<=604){
     const log=k.log||{},read=log[t]||0,start=k.pos-read,left=Math.max(1,k.days-Math.max(0,diffD(t,k.start)));
     const end=Math.min(604,start+Math.max(1,Math.ceil((605-start)/left))-1),ok=k.pos>end;
     out.push({t:"ورد الختمة",s:ok?"":"من صفحة "+k.pos+" إلى "+end,v:ok?"✓ كمّلت":count(end-k.pos+1,"صفحة","صفحتين","صفحات","صفحة"),done:ok});
   }else if(k&&(k.log||{})[t])out.push({t:"ورد الختمة",s:"",v:"✓ ختمت",done:true});
-  if(d.mode==="huffaz"){
-    const L=d.rv||[];
+  if(huf){
+    const L=(d.rv||[]).filter(x=>tgOn(d,x.k==="t"?"tk":"rv"));
     L.filter(x=>x.k==="t"&&(!x.due||x.due<=t)).forEach(x=>out.push({t:rvTitle(x),s:x.ty==="a"?"":tkRange(x),v:(x.c||0)>=x.n?"✓":(x.c||0)+" / "+x.n,ltr:true,done:(x.c||0)>=x.n}));
     // اللي كمل تكرارو اليوم يخرج من القايمة في التطبيق، ويقعد في tkDone
-    (d.tkDone||[]).filter(x=>x.d===t).forEach(x=>out.push({t:x.l,s:"",v:"✓",done:true}));
+    (d.tkDone||[]).filter(x=>x.d===t&&tgOn(d,"tk")).forEach(x=>out.push({t:x.l,s:"",v:"✓",done:true}));
     L.filter(x=>x.k!=="t").forEach(x=>out.push({t:rvTitle(x),s:"",v:x.d===t?"✓":"",done:x.d===t}));
   }else{
     const rec=it=>{if(!d.recent||!d.recent.on||!it.newAt)return false;const n=diffD(t,it.newAt);return n>=1&&n<=d.recent.days;};
@@ -41,10 +41,23 @@ function quranToday(d,t){
   }
   return out;}
 
+// أهداف اليوم المتكررة من تطبيق القرآن (نفس الاختيارات متاع «تعديل أهداف اليوم»)
+const TGDEF={rv:1,tk:1,kh:1,qada:1,sabah:1,masa:1,nawm:0,tsb:0};
+const tgOn=(d,id)=>{const g=d.tg||{};return (TGDEF[id]??1)?!(g.hide||[]).includes(id):(g.show||[]).includes(id);};
+function dailyToday(d,t){
+  if(!d)return [];const out=[],huf=d.mode==="huffaz",on=id=>huf?tgOn(d,id):id==="sabah"||id==="masa"||id==="qada";
+  const add=(t,done,h,v)=>out.push({t,s:"",v:v||(done?"✓":""),done:!!done,h});
+  [["sabah","أذكار الصباح"],["masa","أذكار المساء"],["nawm","أذكار النوم"]].forEach(([k,n])=>{if(on(k))add(n,((d.adhLog||{})[t]||[]).includes(k),"#/adhkar/"+k);});
+  if(on("tsb")){const ts=d.tsb||{},l=(ts.log||{})[t]||{},g=(ts.items||[]).filter(i=>i.n>0),any=Object.values(l).some(n=>n>0);add("المسبحة",any&&g.every(i=>(l[i.id]||0)>=i.n),"#/adhkar/tasbih");}
+  const q=d.qada;
+  if(q&&on("qada")){const dn=(q.log||{})[t]||[0,0,0,0,0],qu=q.left.map((l,i)=>Math.min(q.perDay,l+dn[i])),T=qu.reduce((a,b)=>a+b,0),D=dn.reduce((a,x,i)=>a+Math.min(x,qu[i]),0);if(T)add("قضاء الفوائت",D>=T,"#/qada",D>=T?"✓":D+" / "+T);}
+  if(huf)(d.habits||[]).filter(h=>on(h.id)).forEach(h=>add(h.n,((d.hdone||{})[t]||[]).includes(h.id),"#/stats"));
+  return out;}
+
 // مراجعات القرآن المبرمجة لنهار جاي بالتاريخ
 function quranOn(d,day){
   if(!d)return [];
-  if(d.mode==="huffaz")return (d.rv||[]).filter(x=>x.k==="t"&&x.due===day).map(x=>({t:rvTitle(x),s:x.ty==="a"?"":tkRange(x),v:"",done:false}));
+  if(d.mode==="huffaz")return (d.rv||[]).filter(x=>x.k==="t"&&x.due===day&&tgOn(d,"tk")).map(x=>({t:rvTitle(x),s:x.ty==="a"?"":tkRange(x),v:"",done:false}));
   const n=Object.values(d.items||{}).filter(it=>it.due===day).length;
   return n?[{t:"مقاطع للمراجعة",s:"",v:String(n),done:false}]:[];}
 
@@ -73,5 +86,5 @@ function mutunToday(S,t){
     out.push({t:"مراجعة المحفوظ",s:[rec?"قريبة "+rec:"",old?"بالدور "+old:""].filter(Boolean).join(" · "),v:ok?"✓ راجعت":String(rec+old),done:ok});}
   return out;}
 
-return {quranToday,quranOn,mutunToday};
+return {quranToday,quranOn,dailyToday,mutunToday};
 })();
