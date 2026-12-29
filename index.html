@@ -206,6 +206,11 @@ table.lg tfoot td { font-weight: 600; border-bottom: 0; }
 .chip[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
 .hint-line { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
+/* Countdown bis Ramadan */
+.ramadan { display: inline-flex; align-items: baseline; gap: 6px; margin-top: 8px; padding: 4px 12px; border-radius: 8px; background: color-mix(in oklab, var(--accent) 12%, var(--surface)); font-size: 0.9rem; }
+.ramadan[hidden] { display: none; }
+.ramadan b { font-size: 1.15rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+
 /* Hijri-Datum */
 .hijri { font-size: 0.9rem; color: var(--muted); line-height: 1.4; }
 .hijri[hidden] { display: none; }
@@ -312,6 +317,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     <div class="brand">
       <h1>Semesterplaner</h1>
       <p id="semLabel">Hochschule Furtwangen</p>
+      <div class="ramadan" id="ramadan" dir="rtl" lang="ar" hidden></div>
     </div>
     <div class="nav">
       <span class="save-state" id="saveState">Lädt …</span>
@@ -399,6 +405,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       <section class="panel" aria-labelledby="hjTitle">
         <h2 id="hjTitle">Hijri-Kalender</h2>
         <label class="tcheck"><input type="checkbox" id="hjShow"> Hijri-Datum zeigen</label>
+        <label class="tcheck"><input type="checkbox" id="hjRam"> Countdown bis Ramadan zeigen</label>
         <label class="field imp-target"><span>Anpassen an die Mondsichtung</span>
           <select id="hjOff"><option value="-1">1 Tag früher (−1)</option><option value="0">Umm al-Qura (Standard)</option><option value="1">1 Tag später (+1)</option></select>
         </label>
@@ -828,7 +835,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   }
 
   // ---------- Hijri-Datum (Umm al-Qura, wie in der Quran-App) ----------
-  const hset = () => Object.assign({ show: true, off: 0 }, state.settings.hijri || {});
+  const hset = () => Object.assign({ show: true, off: 0, ramadan: true }, state.settings.hijri || {});
   let hijriFmt = null;
   try {
     const f = new Intl.DateTimeFormat("ar-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "long", year: "numeric" });
@@ -847,13 +854,40 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     return same ? a.month + " " + a.year : a.month + y + " – " + z.month + " " + z.year;
   }
   function hijriEl(d, text) { const s = document.createElement("div"); s.className = "hj"; s.dir = "rtl"; s.lang = "ar"; s.textContent = text; return s; }
+  // Tage bis zum 1. Ramadan (9. Monat); im Ramadan der wievielte Tag
+  let ramKey = "", ramVal = null;
+  function ramadanInfo(today) {
+    const off = hset().off, key = today + "|" + off;
+    if (key === ramKey) return ramVal;
+    const f = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "numeric" });
+    const at = d => { const o = {}; f.formatToParts(parseYmd(addDays(d, off))).forEach(x => { o[x.type] = Number(x.value); }); return o; };
+    ramKey = key; ramVal = null;
+    const now = at(today);
+    if (now.month === 9) return ramVal = { day: now.day };
+    for (let i = 1, d = today; i <= 356; i++) { d = addDays(d, 1); const h = at(d); if (h.month === 9 && h.day === 1) return ramVal = { left: i, date: d }; }
+    return null;
+  }
+  function renderRamadan() {
+    const el = document.getElementById("ramadan"), r = hijriFmt && hset().ramadan ? ramadanInfo(todayYmd()) : null;
+    el.hidden = !r; if (!r) return;
+    const b = document.createElement("b"); el.textContent = "";
+    if (r.day) { b.textContent = r.day; el.append("اليوم", b, "رمضان"); el.title = ""; return; }
+    if (r.left === 1) { b.textContent = "غدوة"; el.append(b, "رمضان"); }
+    else if (r.left === 2) { b.textContent = "يومين"; el.append("باقي", b, "على رمضان"); }
+    else { b.textContent = r.left; el.append("باقي", b, (r.left <= 10 ? "أيام" : "يوم") + " على رمضان"); }
+    el.title = "1. Ramadan: " + parseYmd(r.date).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+  setInterval(renderRamadan, 60000); // über Mitternacht hinweg aktuell bleiben
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) renderRamadan(); });
   function renderHijriSettings() {
+    document.getElementById("hjRam").checked = hset().ramadan; renderRamadan();
     const S = hset(), c = document.getElementById("hjShow"), o = document.getElementById("hjOff");
-    c.checked = S.show; o.value = String(S.off); o.disabled = !S.show;
+    c.checked = S.show; o.value = String(S.off); o.disabled = !S.show && !S.ramadan;
   }
   function initHijriSettings() {
     const set = (k, v) => { state.settings.hijri = Object.assign(hset(), { [k]: v }); scheduleSave("planner"); renderHijriSettings(); renderGrid(); };
     document.getElementById("hjShow").addEventListener("change", e => set("show", e.target.checked));
+    document.getElementById("hjRam").addEventListener("change", e => set("ramadan", e.target.checked));
     document.getElementById("hjOff").addEventListener("change", e => set("off", Number(e.target.value)));
   }
 
