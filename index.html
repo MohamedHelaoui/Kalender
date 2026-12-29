@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="konto-config.js"></script>
+<script src="aufgaben.js"></script>
 <style>
 /* Layout: Wochenraster links als Arbeitsfläche, schmale Seitenleiste rechts mit Stundenkonto und Import. Schwarzwald-Tanne als Akzent. */
 html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -205,6 +206,28 @@ table.lg tfoot td { font-weight: 600; border-bottom: 0; }
 .chip[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
 .hint-line { margin-left: auto; color: var(--muted); font-size: 0.78rem; }
 
+/* Aufgaben aus Quran und Mutun */
+.tasks { display: grid; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+.tasks[hidden] { display: none; }
+.tgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tgroup h3 { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: 0.85rem; font-weight: 600; }
+.tgroup h3 i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.tgroup h3 .n { font-weight: 400; color: var(--muted); }
+.tgroup h3 .btn { margin-left: auto; font-weight: 400; }
+.task { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 4px 11px; border: 1px solid color-mix(in oklab, var(--c) 40%, var(--line)); border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 0.85rem; line-height: 1.3; }
+.task:hover { background: color-mix(in oklab, var(--c) 10%, var(--surface)); }
+.task small { color: var(--muted); font-size: 0.78rem; }
+.task.done { color: var(--muted); border-color: var(--line); }
+.dh .tk { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 0.7rem; color: var(--ink); white-space: nowrap; overflow: hidden; }
+.dh .tk i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); flex: none; }
+.dh .tk.done { color: var(--muted); }
+.ev.ghost { background: var(--surface); border: 1.5px dashed color-mix(in oklab, var(--c) 65%, transparent); }
+.ev.ghost .t { font-weight: 500; }
+.tset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tset input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.tcheck { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; min-height: 28px; }
+.tcheck input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
+
 /* Seitenleiste */
 aside { display: grid; gap: 14px; min-width: 0; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 16px; display: grid; gap: 12px; min-width: 0; }
@@ -308,6 +331,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
 
   <div class="layout" id="layout">
     <section class="cal" aria-label="Kalender">
+      <div class="tasks" id="dayTasks" hidden></div>
       <div class="cal-scroll"><div class="grid" id="grid"></div></div>
       <div class="cal-foot" id="legend"></div>
     </section>
@@ -362,6 +386,19 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       </section>
 
 
+
+      <section class="panel" aria-labelledby="qmTitle">
+        <h2 id="qmTitle">Quran &amp; Mutun</h2>
+        <label class="tcheck"><input type="checkbox" id="tsShow"> Aufgaben im Kalender zeigen</label>
+        <label class="tcheck"><input type="checkbox" id="tsSuggest"> Freie Zeit vorschlagen</label>
+        <div class="tset">
+          <label class="field"><span>Quran (Minuten)</span><input type="number" id="tsQ" min="5" max="240" step="5"></label>
+          <label class="field"><span>Mutun (Minuten)</span><input type="number" id="tsM" min="5" max="240" step="5"></label>
+          <label class="field"><span>Frühestens</span><input type="time" id="tsFrom" step="900"></label>
+          <label class="field"><span>Spätestens fertig</span><input type="time" id="tsTo" step="900"></label>
+        </div>
+        <p class="note" id="tsNote"></p>
+      </section>
 
       <section class="panel" aria-labelledby="iTitle">
         <h2 id="iTitle">Kalender importieren</h2>
@@ -622,6 +659,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     if (store.uid === user.id) return;
     store.user = user; store.uid = user.id;
     renderAccount();
+    startTasks(user.id);
     setSaveText("Lädt …");
     try {
       await pull();
@@ -644,11 +682,13 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function onSignedOut() {
     if (store.channel) { try { store.sb.removeChannel(store.channel); } catch (e) {} store.channel = null; }
     store.uid = null; store.user = null;
-    renderAccount();
+    stopTasks(); try { localStorage.removeItem(TKEY); } catch (e) {}
+    renderAccount(); renderGrid(); renderTaskSettings();
     setSaveText(store.sb ? "Nicht angemeldet · nur auf diesem Gerät" : "Nur auf diesem Gerät gespeichert");
   }
   // Beim Zurückkehren zur Seite (z. B. Handy aus dem Hintergrund) frisch laden
   document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible" && store.uid) loadTasks();
     if (document.visibilityState !== "visible" || !store.uid || store.pending.planner || store.pending.plan) return;
     try { if (await pull()) rerender(); } catch (e) {}
   });
@@ -770,10 +810,114 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     return out;
   }
 
+  // ---------- Aufgaben aus Quran und Mutun (nur lesen) ----------
+  const TKEY = "semesterplaner.tasks";
+  const TAPPS = [
+    { id: "q", name: "Quran", url: "/quran-app/", table: "user_state", color: ["#1f2b6b", "#a9b5f5"] },
+    { id: "m", name: "Mutun", url: "/mutun/", table: "mutun_state", color: ["#1f5a3c", "#86cda5"] }
+  ];
+  const tasks = { uid: null, q: null, m: null, channel: null, error: false };
+  const tset = () => Object.assign({ show: true, suggest: true, q: 30, m: 30, from: "08:00", to: "21:00" }, state.settings.tasks || {});
+  const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+  const tColor = a => a.color[isDark() ? 1 : 0];
+  function cacheTasks() { try { localStorage.setItem(TKEY, JSON.stringify({ uid: tasks.uid, q: tasks.q, m: tasks.m })); } catch (e) {} }
+  async function loadTasks() {
+    const uid = store.uid; if (!uid) return;
+    try {
+      const res = await Promise.all(TAPPS.map(a => store.sb.from(a.table).select("data").eq("user_id", uid).maybeSingle()));
+      if (store.uid !== uid) return;
+      const bad = res.find(r => r.error); if (bad) throw bad.error;
+      TAPPS.forEach((a, i) => { tasks[a.id] = res[i].data ? res[i].data.data : null; });
+      tasks.error = false; cacheTasks();
+    } catch (e) { if (store.uid !== uid) return; tasks.error = true; }
+    renderGrid(); renderTaskSettings();
+  }
+  function startTasks(uid) {
+    stopTasks(); tasks.uid = uid;
+    try { const c = JSON.parse(localStorage.getItem(TKEY) || "null"); if (c && c.uid === uid) { tasks.q = c.q; tasks.m = c.m; } } catch (e) {}
+    loadTasks();
+    // eigener Kanal: Fehler hier dürfen den Kalender-Sync nicht stören
+    try {
+      let ch = store.sb.channel("tasks-" + uid);
+      TAPPS.forEach(a => { ch = ch.on("postgres_changes", { event: "*", schema: "public", table: a.table, filter: "user_id=eq." + uid }, p => {
+        if (p.new && p.new.data) { tasks[a.id] = p.new.data; cacheTasks(); renderGrid(); } }); });
+      tasks.channel = ch.subscribe();
+    } catch (e) {}
+  }
+  function stopTasks() {
+    if (tasks.channel) { try { store.sb.removeChannel(tasks.channel); } catch (e) {} }
+    tasks.uid = null; tasks.q = null; tasks.m = null; tasks.channel = null; tasks.error = false;
+  }
+  // Aufgaben eines Tages: heute alles, an späteren Tagen nur die Quran-Wiederholungen mit festem Datum
+  function tasksOn(d) {
+    const A = window.AUFGABEN, today = todayYmd();
+    if (!A || !tset().show || d < today) return [];
+    return TAPPS.map(a => {
+      let rows = [];
+      try { rows = a.id === "q" ? (d === today ? A.quranToday(tasks.q, d) : A.quranOn(tasks.q, d)) : (d === today ? A.mutunToday(tasks.m, d) : []); } catch (e) { console.error(e); }
+      return { app: a, rows: rows || [], open: (rows || []).filter(r => !r.done).length };
+    }).filter(g => g.rows.length);
+  }
+  // Erste freie Lücke des Tages je App; Termine und Gebetszeiten bleiben frei
+  function suggestions(d, groups) {
+    const S = tset(); if (!S.suggest || d < todayYmd()) return [];
+    const now = new Date(), from = Math.max(toMin(S.from), d === todayYmd() ? Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15 : 0), to = toMin(S.to);
+    const occ = occurrences(d, addDays(d, 1)).filter(o => !o.allDay);
+    const busy = occ.map(o => o.kind === "prayer" ? [o.s, o.e] : [o.s - 15, o.e + 15]);
+    const out = [];
+    groups.forEach(g => {
+      const len = Number(S[g.app.id]) || 30;
+      if (!g.open || occ.some(o => o.ev && o.ev.task === g.app.id)) return;
+      let t = from, hit;
+      while ((hit = busy.find(b => b[0] < t + len && b[1] > t))) t = Math.ceil(hit[1] / 15) * 15;
+      if (t + len > to) return;
+      busy.push([t, t + len]); out.push({ app: g.app, date: d, s: t, e: t + len });
+    });
+    return out;
+  }
+  const acceptSuggestion = x => openEditor(null, { date: x.date, start: fromMin(x.s), end: fromMin(x.e), title: x.app.name, cat: "sonst", task: x.app.id });
+  function renderDayTasks() {
+    const box = document.getElementById("dayTasks"); box.innerHTML = "";
+    const groups = view === "day" ? tasksOn(viewDate) : [];
+    box.hidden = !groups.length;
+    const sug = groups.length ? suggestions(viewDate, groups) : [];
+    groups.forEach(g => {
+      const w = document.createElement("div"); w.className = "tgroup"; w.style.setProperty("--c", tColor(g.app));
+      const h = document.createElement("h3"), n = document.createElement("span"); n.className = "n";
+      n.textContent = g.open ? g.open + " offen" : "✓ alles erledigt";
+      h.append(document.createElement("i"), g.app.name, n);
+      const x = sug.find(y => y.app === g.app);
+      if (x) { const b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = fromMin(x.s) + "–" + fromMin(x.e) + " eintragen"; b.addEventListener("click", () => acceptSuggestion(x)); h.append(b); }
+      w.append(h);
+      g.rows.forEach(r => {
+        const a = document.createElement("a"); a.className = "task" + (r.done ? " done" : ""); a.href = g.app.url; a.dir = "rtl"; a.lang = "ar";
+        const t = document.createElement("span"); t.textContent = (r.done ? "✓ " : "") + r.t; a.append(t);
+        const extra = r.done ? "" : (g.app.id === "m" && r.s ? r.s : r.v);
+        if (extra) { const s = document.createElement("small"); s.textContent = extra; if (/^\d+ \/ \d+$/.test(extra)) s.dir = "ltr"; a.append(s); }
+        if (r.s) a.title = r.s;
+        w.append(a);
+      });
+      box.append(w);
+    });
+  }
+  function renderTaskSettings() {
+    const S = tset(), $ = id => document.getElementById(id);
+    $("tsShow").checked = S.show; $("tsSuggest").checked = S.suggest; $("tsSuggest").disabled = !S.show;
+    [["tsQ", S.q], ["tsM", S.m], ["tsFrom", S.from], ["tsTo", S.to]].forEach(([id, v]) => { const e = $(id); if (document.activeElement !== e) e.value = v; e.disabled = !S.show || !S.suggest; });
+    $("tsNote").textContent = !store.uid ? "Melde dich an, damit die Aufgaben erscheinen." : tasks.error ? "Die Aufgaben konnten gerade nicht geladen werden." : "Vorschläge werden erst zum Termin, wenn du sie einträgst. Erledigt wird in den Apps.";
+  }
+  function initTaskSettings() {
+    const set = (k, v) => { state.settings.tasks = Object.assign(tset(), { [k]: v }); scheduleSave("planner"); renderTaskSettings(); renderGrid(); };
+    [["tsShow", "show"], ["tsSuggest", "suggest"]].forEach(([id, k]) => document.getElementById(id).addEventListener("change", e => set(k, e.target.checked)));
+    [["tsQ", "q"], ["tsM", "m"]].forEach(([id, k]) => document.getElementById(id).addEventListener("change", e => { const n = Math.round(Number(e.target.value)); e.target.blur(); set(k, n >= 5 && n <= 240 ? n : tset()[k]); }));
+    [["tsFrom", "from"], ["tsTo", "to"]].forEach(([id, k]) => document.getElementById(id).addEventListener("change", e => { if (e.target.value) set(k, e.target.value); }));
+  }
+
   // ---------- Kalender ----------
   const grid = document.getElementById("grid");
   function renderGrid() {
     setLabels();
+    renderDayTasks();
     if (view === "month") { renderMonth(); return; }
     const n = view === "day" ? 1 : 7;
     const first = view === "day" ? viewDate : viewMonday;
@@ -786,6 +930,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     occ.forEach(o => { if (!o.allDay) { h0 = Math.min(h0, Math.floor(o.s / 60)); h1 = Math.max(h1, Math.ceil(o.e / 60)); } });
     const HH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hh")) || 46;
     const height = (h1 - h0) * HH;
+    const dayTasks = days.map(tasksOn);
     const today = todayYmd();
     const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
 
@@ -802,6 +947,11 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         ad.forEach(o => { const x = document.createElement("div"); x.textContent = o.title; x.title = o.title; box.appendChild(x); });
         h.appendChild(box);
       }
+      if (n > 1) dayTasks[i].forEach(g => {
+        const x = document.createElement("div"); x.className = "tk" + (g.open ? "" : " done"); x.style.setProperty("--c", tColor(g.app));
+        x.append(document.createElement("i"), g.app.name + " " + (g.open || "✓"));
+        x.title = g.rows.map(r => (r.done ? "✓ " : "") + r.t).join("\n"); h.appendChild(x);
+      });
       if (n > 1) {
         h.classList.add("link"); h.tabIndex = 0; h.setAttribute("role", "button");
         h.setAttribute("aria-label", dt.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }) + ", Tag öffnen");
@@ -849,6 +999,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         else { b.style.left = "calc(" + (o.lane / o.lanes * 100) + "% + 2px)"; b.style.width = "calc(" + (100 / o.lanes) + "% - 4px)"; }
         const t = document.createElement("span"); t.className = "t"; t.textContent = o.title;
         if (o.src === "own" && o.ev.repeat === "weekly") { const r = document.createElement("span"); r.className = "rep"; r.textContent = "↻"; r.title = "Wöchentlich"; t.prepend(r); }
+        if (o.src === "own" && o.ev.task && d === today && dayTasks[i].some(g => g.app.id === o.ev.task && !g.open)) t.prepend("✓ ");
         const m = document.createElement("span"); m.className = "m";
         const brs = breaksFor(o.cat).filter(x => toMin(x.end) > o.s && toMin(x.start) < o.e);
         m.textContent = fromMin(o.s) + "–" + fromMin(o.e) + (o.loc ? " · " + o.loc : "") + (brs.length ? " · " + fmtH(netMinutes(o.cat, o.s, o.e) / 60) + " netto" : "");
@@ -863,6 +1014,14 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         b.title = o.title + "\n" + fromMin(o.s) + "–" + fromMin(o.e) + (o.loc ? "\n" + o.loc : "");
         if (o.kind === "prayer") b.dataset.time = fromMin(o.s);
         b.addEventListener("click", ev => { ev.stopPropagation(); o.src === "imp" ? openImported(o) : openEditor(o.ev, null, o.date); });
+        col.appendChild(b);
+      });
+      suggestions(d, dayTasks[i]).forEach(x => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "ev ghost"; b.style.setProperty("--c", tColor(x.app));
+        b.style.top = ((x.s - h0 * 60) / 60 * HH + 1) + "px"; b.style.height = Math.max(18, (x.e - x.s) / 60 * HH - 2) + "px"; b.style.left = "2px"; b.style.width = "calc(100% - 4px)";
+        const t = document.createElement("span"); t.className = "t"; t.textContent = x.app.name + "?"; b.append(t);
+        b.title = "Vorschlag: " + x.app.name + " " + fromMin(x.s) + "–" + fromMin(x.e) + ". Anklicken zum Eintragen."; b.setAttribute("aria-label", b.title);
+        b.addEventListener("click", e => { e.stopPropagation(); acceptSuggestion(x); });
         col.appendChild(b);
       });
       if (d === today && nowMin >= h0 * 60 && nowMin <= h1 * 60) {
@@ -1169,7 +1328,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function openEditor(ev, preset, occDate) {
     const isNew = !ev;
     const cat0 = ev ? ev.cat : state.settings.lastCat || "werk";
-    const v = ev ? Object.assign({}, ev) : { title: "", cat: cat0, date: preset.date, start: preset.start, end: preset.end, repeat: "none", until: "", note: "", exdates: [] };
+    const v = ev ? Object.assign({}, ev) : { title: preset.title || "", cat: preset.cat || cat0, date: preset.date, start: preset.start, end: preset.end, repeat: "none", until: "", note: "", exdates: [] };
     const recurring = ev && ev.repeat === "weekly";
     const m = document.createElement("div"); m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
     m.innerHTML =
@@ -1209,12 +1368,13 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       if (toMin(end) <= toMin(start)) { err.textContent = "Das Ende muss nach dem Beginn liegen."; err.hidden = false; return; }
       const rep = $("f-rep").value, until = rep === "weekly" ? $("f-until").value : "", note = $("f-note").value.trim();
       if (until && until < date) { err.textContent = "Das Enddatum liegt vor dem ersten Termin."; err.hidden = false; return; }
-      state.settings.lastCat = cat;
+      const task = isNew ? preset.task : ev.task;
+      if (!task) state.settings.lastCat = cat;
       if (isNew) {
-        state.events.push({ id: uid(), title, cat, date, start, end, repeat: rep, until, exdates: [], note });
+        state.events.push(Object.assign({ id: uid(), title, cat, date, start, end, repeat: rep, until, exdates: [], note }, task ? { task } : {}));
       } else if (scopeOne()) {
         ev.exdates = (ev.exdates || []).concat(occDate);
-        state.events.push({ id: uid(), title, cat, date, start, end, repeat: "none", until: "", exdates: [], note });
+        state.events.push(Object.assign({ id: uid(), title, cat, date, start, end, repeat: "none", until: "", exdates: [], note }, task ? { task } : {}));
       } else if (recurring) {
         // Serie: Datum verschiebt den Wochentag, wenn ein anderer Tag gewählt wurde
         const shift = daysBetween(occDate, date);
@@ -1598,7 +1758,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function renderAll() {
     const u = document.getElementById("icalUrl"); if (document.activeElement !== u) u.value = state.settings.icalUrl || DEFAULT_URL;
     document.getElementById("icalOpen").href = state.settings.icalUrl || DEFAULT_URL;
-    renderPanel(); renderLegend(); renderGrid(); renderHours(); renderImportStatus(); renderPrayerStatus(); renderNotes();
+    renderPanel(); renderLegend(); renderGrid(); renderHours(); renderImportStatus(); renderPrayerStatus(); renderNotes(); renderTaskSettings();
   }
   function renderPanel() {
     document.getElementById("aside").hidden = !showPanel;
@@ -1689,6 +1849,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   document.getElementById("backupFile").addEventListener("change", e => { importBackup(e.target.files[0]); e.target.value = ""; });
 
   loadLocal();
+  initTaskSettings();
   renderAll();
   connectStore();
 })();
