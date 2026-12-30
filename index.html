@@ -396,7 +396,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         </div>
         <div class="period" id="periodLabel"></div>
         <div id="jobs"></div>
-        <div class="total"><span>Hiwi + Werkstudent diese Woche</span><b id="weekTotal">0 h</b></div>
+        <div class="total" id="weekTotalRow"><span id="weekTotalLabel">Hiwi + Werkstudent diese Woche</span><b id="weekTotal">0 h</b></div>
         <p class="note" id="limitNote">Richtwert für Werkstudierende: höchstens 20 h pro Woche in der Vorlesungszeit.</p>
       </section>
 
@@ -463,9 +463,9 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   const DEFAULT_URL = "https://splan.hs-furtwangen.de/starplan/ical?lan=de&puid=8&type=config&lc=,4q,tk,X,rn,Zs,t,d,b,v,Qb,Ef&oex=false";
   // Feste Kategorien haben eine Themenfarbe; Studium, Hiwi, Werkstudent und Sonstiges lassen sich nicht löschen
   const BUILTIN = {
-    studium: { var: "--c-studium", lock: true },
-    hiwi: { var: "--c-hiwi", lock: true },
-    werk: { var: "--c-werk", lock: true },
+    studium: { var: "--c-studium" },
+    hiwi: { var: "--c-hiwi" },
+    werk: { var: "--c-werk" },
     hobby: { var: "--c-hobby" },
     sonst: { var: "--c-sonst", lock: true }
   };
@@ -1388,7 +1388,11 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
       box.appendChild(div);
     });
     if (focused && focused.startsWith("unit-")) { const el = document.getElementById(focused); if (el) el.focus(); }
-    const wk = ["hiwi", "werk"].reduce((s, j) => s + hoursIn(viewMonday, addDays(viewMonday, 7), j).plan, 0);
+    const jobsHere = ["hiwi", "werk"].filter(j => cats().some(c => c.id === j && c.track));
+    document.getElementById("weekTotalRow").hidden = !jobsHere.length;
+    document.getElementById("limitNote").hidden = !cats().some(c => c.id === "werk");
+    document.getElementById("weekTotalLabel").textContent = jobsHere.map(j => cat(j).name).join(" + ") + " diese Woche";
+    const wk = jobsHere.reduce((s, j) => s + hoursIn(viewMonday, addDays(viewMonday, 7), j).plan, 0);
     document.getElementById("weekTotal").textContent = fmtH(wk);
     const note = document.getElementById("limitNote");
     note.className = "note" + (wk > 20 ? " warn" : "");
@@ -1719,6 +1723,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     const target = document.getElementById("impTarget").value;
     if (target === "prayer" || (target === "auto" && looksLikePrayer(text))) { importPrayer(text, evs); jumpToEvents(evs); return; }
     imported = { importedAt: new Date().toISOString(), events: evs };
+    if (!cats().some(c => c.id === "studium")) { state.settings.cats.unshift({ id: "studium", name: "Studium", color: "", track: false }); scheduleSave("planner"); renderLegend(); }
     scheduleSave("plan"); renderImportStatus(); renderGrid();
     jumpToEvents(evs);
   }
