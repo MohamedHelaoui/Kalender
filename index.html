@@ -472,11 +472,8 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
   function defaultCats() {
     return [
       { id: "studium", name: "Studium", color: "", track: false },
-      { id: "arabisch", name: "Arabischschule", color: "#7650b8", track: false },
-      { id: "zaytouna", name: "Zaytouna", color: "#6e7f22", track: false },
-      { id: "hiwi", name: "Hiwi Bib", color: "", track: true },
+      { id: "hiwi", name: "Nebenjob", color: "", track: true },
       { id: "werk", name: "Werkstudent", color: "", track: true },
-      { id: "gebet", name: "Gebet", color: "#3f8f5a", track: false },
       { id: "hobby", name: "Hobby", color: "", track: false },
       { id: "sonst", name: "Sonstiges", color: "", track: false }
     ];
@@ -529,11 +526,10 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
         period: "week",
         hidden: [],
         lastCat: "werk",
+        gebetCat: true,
         cats: defaultCats()
       },
       events: [
-        { id: "hiwi-do", title: "Hiwi Bibliothek", cat: "hiwi", date: "2026-10-01", start: "16:00", end: "20:00", repeat: "weekly", until: "", exdates: [], note: "" },
-        { id: "hiwi-fr", title: "Hiwi Bibliothek", cat: "hiwi", date: "2026-10-02", start: "16:00", end: "20:00", repeat: "weekly", until: "", exdates: [], note: "" }
       ]
     };
   }
@@ -571,7 +567,7 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     let cl = s.settings && Array.isArray(s.settings.cats) ? s.settings.cats.map(c => Object.assign({}, c)) : d.settings.cats;
     Object.keys(BUILTIN).forEach(id => { if (BUILTIN[id].lock && !cl.some(c => c.id === id)) cl.push(d.settings.cats.find(c => c.id === id)); });
     if (!(s.settings && s.settings.gebetCat) && !cl.some(c => c.id === "gebet")) {
-      const g = d.settings.cats.find(c => c.id === "gebet"); const i = cl.findIndex(c => c.id === "hobby");
+      const g = { id: "gebet", name: "Gebet", color: "#3f8f5a", track: false }; const i = cl.findIndex(c => c.id === "hobby");
       i >= 0 ? cl.splice(i, 0, g) : cl.push(g);
     }
     const pr = s.prayer && Array.isArray(s.prayer.events) ? s.prayer : null;
@@ -1936,7 +1932,16 @@ details textarea { width: 100%; min-height: 90px; margin-top: 6px; padding: 8px;
     document.getElementById("accPanel").scrollIntoView({ behavior: "smooth", block: "start" });
     setTimeout(() => document.getElementById("accEmail").focus(), 300);
   });
-  document.getElementById("signOutBtn").addEventListener("click", () => { if (store.sb) store.sb.auth.signOut(); });
+  document.getElementById("signOutBtn").addEventListener("click", async () => {
+    if (!store.sb) return;
+    if (store.pending.planner || store.pending.plan) { try { await flush(); } catch (e) {} }
+    await store.sb.auth.signOut();
+    // Daten dieses Kontos aus dem Browser entfernen, damit das nächste Konto sauber startet
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    state = defaultState(); imported = { importedAt: "", events: [] };
+    renderAll();
+    setSaveText("Abgemeldet · Daten von diesem Gerät entfernt");
+  });
   document.getElementById("exportBtn").addEventListener("click", exportBackup);
   document.getElementById("backupFile").addEventListener("change", e => { importBackup(e.target.files[0]); e.target.value = ""; });
 
